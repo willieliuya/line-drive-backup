@@ -66,6 +66,11 @@ assert.strictEqual(
   '[10-04 10:00] Blair：報價先抓 40 小時\n[10-05 11:00] Zoe：第一行 第二行'
 );
 assert.strictEqual(buildTranscript([], ts), '');
+assert.strictEqual(
+  buildTranscript(rows, Date.parse('2026-10-05T11:30:00+08:00'), 60 * 60 * 1000),
+  '[10-05 11:00] Zoe：第一行 第二行',
+  '指定時間範圍時只留範圍內的訊息'
+);
 const many = [];
 for (let i = 0; i < 400; i++) many.push(['2026-10-05 11:00:00', 'A', 'x'.repeat(200) + i]);
 const big = buildTranscript(many, ts);

@@ -23,9 +23,10 @@ const LOG_FILE_NAME = '對話紀錄';
 const LOG_HEADER = ['時間', '發言者', '內容', 'userId', 'messageId'];
 const ASSISTANT_NAME = '助理';
 const TRANSCRIPT_MAX_ROWS = 300;
-const TRANSCRIPT_MAX_DAYS = 7;
+const TRANSCRIPT_MAX_DAYS = 7; // 有寫要求時，給助理看的範圍
+const DEFAULT_WINDOW_MIN = 60; // 只 tag 沒寫要求時，只整理最近這段時間
 const TRANSCRIPT_MAX_CHARS = 30000;
-const IMAGE_MAX_COUNT = 5; // 一次最多帶幾張圖給助理（取最新的）
+const IMAGE_MAX_COUNT = 10; // 一次最多帶幾張圖給助理（取最新的）
 const IMAGE_MAX_BYTES = 3 * 1024 * 1024; // 單張上限，超過就不帶
 const IMAGE_TOTAL_BYTES = 12 * 1024 * 1024; // 全部圖片合計上限
 const IMAGE_MIME_TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
@@ -34,6 +35,7 @@ const LINE_MAX_MESSAGES = 5; // reply / push 一次最多 5 則
 const MSG_OFFLINE = '助理目前離線。對話和檔案都有照常備份，晚點再 tag 我一次。';
 const MSG_REFUSED = '這個要求我沒辦法處理，換個說法再試一次。';
 const MSG_EMPTY = '目前還沒有可以整理的對話紀錄。我只記得我加入群組、並開始記錄之後的訊息。';
+const MSG_QUIET = `最近 ${DEFAULT_WINDOW_MIN} 分鐘沒有新的對話。要整理更早的內容，請在 tag 我的時候寫上範圍，例如「整理今天的討論」。`;
 const ASSISTANT_INSTRUCTIONS =
   '你是 ABWZ 團隊 LINE 群組裡的助理，群組成員 tag 你時才會被呼叫。' +
   '下面會給你群組最近的對話紀錄和這位成員的要求，請依要求整理或回答。' +
@@ -150,9 +152,9 @@ function stripBotMention(event, botUserId) {
   return out.replace(/\s+/g, ' ').trim();
 }
 
-function buildTranscript(rows, nowMs) {
-  // rows：[[時間, 發言者, 內容, ...], ...]，舊到新。只留最近幾天，總長度超過就從最舊的丟。
-  const cutoff = formatLogTime(nowMs - TRANSCRIPT_MAX_DAYS * 24 * 60 * 60 * 1000);
+function buildTranscript(rows, nowMs, windowMs) {
+  // rows：[[時間, 發言者, 內容, ...], ...]，舊到新。只留 windowMs 以內的（沒給就是最近幾天），總長度超過就從最舊的丟。
+  const cutoff = formatLogTime(nowMs - (windowMs || TRANSCRIPT_MAX_DAYS * 24 * 60 * 60 * 1000));
   const lines = rows
     .filter((r) => r[0] && String(r[0]) >= cutoff && String(r[2] || '').trim() !== '')
     .map((r) => `[${String(r[0]).slice(5, 16)}] ${r[1]}：${String(r[2]).replace(/\n/g, ' ')}`);
@@ -434,14 +436,16 @@ function answerMention(ev, token, root, assistantUrl, assistantKey) {
   const last = sheet.getLastRow();
   const count = Math.min(TRANSCRIPT_MAX_ROWS, Math.max(0, last - 1));
   const rows = count ? sheet.getRange(last - count + 1, 1, count, 3).getValues() : [];
-  const transcript = buildTranscript(rows, ev.timestamp);
+  // 有寫要求就給最近幾天的紀錄並照要求做；只 tag 沒寫字就只整理最近一小時
+  const asked = stripBotMention(ev, getBotUserId(token));
+  const transcript = buildTranscript(rows, ev.timestamp, asked ? 0 : DEFAULT_WINDOW_MIN * 60 * 1000);
 
   let answer;
   if (!transcript) {
-    answer = MSG_EMPTY;
+    answer = asked || !rows.length ? MSG_EMPTY : MSG_QUIET;
   } else {
     const who = getMemberName(groupId, ev.source.userId, token);
-    const ask = stripBotMention(ev, getBotUserId(token)) || '整理一下最近的討論';
+    const ask = asked || `整理最近 ${DEFAULT_WINDOW_MIN} 分鐘的討論，包含附上的圖片`;
     let images = [];
     try {
       images = loadImages(getGroupFolder(root, groupId, token), pickImageNames(transcript, IMAGE_MAX_COUNT));
