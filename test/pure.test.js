@@ -71,6 +71,22 @@ assert.strictEqual(
   '[10-05 11:00] Zoe：第一行 第二行',
   '指定時間範圍時只留範圍內的訊息'
 );
+// 試算表把時間自動轉成日期時，要還原成文字，否則時間範圍和時間標示都會壞掉
+const asDate = new Date(Date.UTC(2026, 9, 5, 3, 0, 0)); // 2026-10-05 11:00:00 台北
+const fromSheet = toLogRows(
+  [[asDate, 'x', 46000], ['2026-10-05 11:20:00', 'y', 'z'], ['', '', '']],
+  [['2026/10/5 上午 11:00:00', 'Zoe', '12/6'], ['2026-10-05 11:20:00', 'Blair', '好'], ['', '', '']],
+  (d) => formatLogTime(d.getTime())
+);
+assert.deepStrictEqual(fromSheet, [
+  ['2026-10-05 11:00:00', 'Zoe', '12/6'],
+  ['2026-10-05 11:20:00', 'Blair', '好'],
+  ['', '', ''],
+]);
+assert.strictEqual(
+  buildTranscript(fromSheet, Date.parse('2026-10-05T11:30:00+08:00'), 15 * 60 * 1000),
+  '[10-05 11:20] Blair：好'
+);
 const many = [];
 for (let i = 0; i < 400; i++) many.push(['2026-10-05 11:00:00', 'A', 'x'.repeat(200) + i]);
 const big = buildTranscript(many, ts);
@@ -121,11 +137,14 @@ const withImages = [
 assert.deepStrictEqual(pickImageNames(withImages, 5), ['a.jpg', 'b.png', 'd.jpg']);
 assert.deepStrictEqual(pickImageNames(withImages, 2), ['b.png', 'd.jpg']);
 assert.deepStrictEqual(pickImageNames('', 5), []);
-assert.strictEqual(buildUserContent('T', [], 'Zoe', '整理'), '對話紀錄：\nT\n\nZoe 的要求：整理');
-const content = buildUserContent('T', [{ name: 'b.png', mime: 'image/png', base64: 'QUJD' }], 'Zoe', '看圖');
+assert.strictEqual(
+  buildUserContent('T', [], 'Zoe', '整理', ts),
+  '對話紀錄：\nT\n\n現在時間：2026-10-05 12:05\nZoe 的要求：整理'
+);
+const content = buildUserContent('T', [{ name: 'b.png', mime: 'image/png', base64: 'QUJD' }], 'Zoe', '看圖', ts);
 assert.deepStrictEqual(content.map((c) => c.type), ['text', 'text', 'image_url', 'text']);
 assert.strictEqual(content[1].text, '圖片 b.png：');
 assert.strictEqual(content[2].image_url.url, 'data:image/png;base64,QUJD');
-assert.strictEqual(content[3].text, 'Zoe 的要求：看圖');
+assert.strictEqual(content[3].text, '現在時間：2026-10-05 12:05\nZoe 的要求：看圖');
 
 console.log('ok');
